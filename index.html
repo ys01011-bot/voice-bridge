@@ -1,0 +1,243 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>교사 태블릿 음성 인식 (발표 횟수·타이밍 기록)</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Pretendard", sans-serif;
+      background: #0f172a; color: #f8fafc; padding: 16px; min-height: 100vh;
+    }
+    .wrap { max-width: 520px; margin: 0 auto; display: flex; flex-direction: column; gap: 14px; }
+    .card { background: #1e293b; border: 1px solid #334155; border-radius: 14px; padding: 16px; }
+    h1 { font-size: 1.15rem; font-weight: 800; margin-bottom: 6px; }
+    .sub { font-size: 0.82rem; color: #94a3b8; }
+    label { display: block; font-size: 0.78rem; font-weight: 700; color: #94a3b8; margin-bottom: 4px; }
+    input {
+      width: 100%; padding: 9px 11px; border-radius: 8px; border: 1px solid #334155;
+      background: #0f172a; color: #f8fafc; font-size: 0.88rem; margin-bottom: 10px;
+    }
+    .btn {
+      width: 100%; border: none; border-radius: 12px; padding: 15px; font-size: 1.05rem;
+      font-weight: 800; color: #fff; cursor: pointer; background: #2563eb;
+    }
+    .btn.active { background: #dc2626; animation: pulse 1.3s infinite; }
+    @keyframes pulse { 0%,100% { opacity: 1; } 50% { opacity: 0.82; } }
+    .live {
+      background: #0f172a; border: 1px solid #334155; border-radius: 10px;
+      padding: 12px; min-height: 54px; font-size: 1rem; font-weight: 700;
+    }
+    .log {
+      background: #0f172a; border: 1px solid #334155; border-radius: 10px; padding: 10px;
+      height: 190px; overflow-y: auto; font-size: 0.82rem; font-family: monospace;
+      display: flex; flex-direction: column; gap: 5px;
+    }
+    .ok { color: #34d399; }
+    .end { color: #c084fc; }
+    .err { color: #f87171; }
+    .row { display: flex; gap: 8px; }
+    .row input { margin-bottom: 0; flex: 1; }
+    .row button {
+      border: none; border-radius: 8px; padding: 0 14px; background: #334155;
+      color: #fff; font-weight: 700; cursor: pointer;
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="card">
+      <h1>🎙️ 교사 음성 인식 (발표 횟수·타이밍 기록)</h1>
+      <p class="sub">학생 이름을 말하면 발표 시작, "잘 말했어 / 고마워 / 마무리"를 말하면 횟수와 시간이 자동 기록됩니다.</p>
+    </div>
+
+    <div class="card" id="cfgBox">
+      <label>GAS 웹 앱 URL (/exec)</label>
+      <input id="gasUrl" type="url" placeholder="https://script.google.com/macros/s/.../exec" />
+      <label>수업 방 코드</label>
+      <input id="roomCode" type="text" placeholder="예: 1234" />
+    </div>
+
+    <div class="card" style="display:flex; flex-direction:column; gap:12px;">
+      <button id="micBtn" class="btn" type="button">🎤 음성 인식 시작 (ko-KR)</button>
+      <div id="liveText" class="live">버튼을 누르고 마이크 권한을 허용하세요.</div>
+      <div class="row">
+        <input id="manualInput" type="text" placeholder="직접 입력 테스트 (예: 김민준 / 잘 말했어)" />
+        <button id="manualBtn" type="button">전송</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <label>전송 기록</label>
+      <div id="logBox" class="log"></div>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      var END_PATTERNS = ['잘 말했', '고마워', '좋은 발표', '마무리', '정리하면', '수고했', '발표 끝', '그만'];
+      var STORE_KEY = 'smart_nameplate_teacher_mic_v1';
+
+      var gasInput = document.getElementById('gasUrl');
+      var roomInput = document.getElementById('roomCode');
+      var micBtn = document.getElementById('micBtn');
+      var liveText = document.getElementById('liveText');
+      var logBox = document.getElementById('logBox');
+      var manualInput = document.getElementById('manualInput');
+      var manualBtn = document.getElementById('manualBtn');
+
+      var params = new URLSearchParams(window.location.search);
+      var saved = {};
+      try { saved = JSON.parse(localStorage.getItem(STORE_KEY) || '{}'); } catch (_) {}
+
+      gasInput.value = params.get('gasUrl') || saved.gasUrl || '';
+      roomInput.value = params.get('room') || saved.room || '1234';
+
+      var active = false;
+      var rec = null;
+      var interimTimer = null;
+      var lastSentAt = 0;
+      var lastSentText = '';
+
+      function saveCfg() {
+        try {
+          localStorage.setItem(STORE_KEY, JSON.stringify({
+            gasUrl: gasInput.value.trim(),
+            room: roomInput.value.trim()
+          }));
+        } catch (_) {}
+      }
+
+      function addLog(msg, cls) {
+        var t = new Date().toTimeString().slice(0, 8);
+        var div = document.createElement('div');
+        if (cls) div.className = cls;
+        div.textContent = '[' + t + '] ' + msg;
+        logBox.insertBefore(div, logBox.firstChild);
+      }
+
+      async function sendVoice(text, force) {
+        var url = gasInput.value.trim();
+        var room = roomInput.value.trim();
+        if (!url || !room) {
+          addLog('GAS URL과 방 코드를 먼저 입력하세요.', 'err');
+          return;
+        }
+        saveCfg();
+
+        var now = Date.now();
+        if (!force) {
+          if (now - lastSentAt < 1500) return;
+          if (text === lastSentText && now - lastSentAt < 3500) return;
+        }
+        lastSentAt = now;
+        lastSentText = text;
+
+        try {
+          var res = await fetch(url, {
+            method: 'POST',
+            headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+            body: JSON.stringify({
+              action: 'VOICE_CALL',
+              room: room,
+              spokenText: text
+            }),
+            redirect: 'follow'
+          });
+          var data = await res.json();
+          if (!data.ok) {
+            addLog('서버 오류: ' + (data.error || '알 수 없음'), 'err');
+            return;
+          }
+          if (data.action === 'VOICE_CALL') {
+            addLog('▶ ' + data.studentName + ' 발표 시작 (타이밍 측정 중)', 'ok');
+          } else if (data.action === 'VOICE_END') {
+            addLog('■ ' + data.studentName + ' 종료 (' + data.durationSec + '초, 누적 ' + data.speakCount + '회)', 'end');
+          } else if (data.action === 'ALREADY_SPEAKING') {
+            addLog('· ' + data.studentName + ' 계속 발표 중');
+          } else if (force) {
+            addLog('일치하는 학생 없음: "' + text + '"');
+          }
+        } catch (err) {
+          addLog('전송 실패: ' + err.message, 'err');
+        }
+      }
+
+      micBtn.addEventListener('click', function () {
+        if (active) {
+          active = false;
+          clearTimeout(interimTimer);
+          if (rec) try { rec.stop(); } catch (_) {}
+          micBtn.textContent = '🎤 음성 인식 시작 (ko-KR)';
+          micBtn.classList.remove('active');
+          liveText.textContent = '중지됨';
+          return;
+        }
+
+        var SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+        if (!SR) {
+          addLog('Chrome 또는 Edge 브라우저에서 열어주세요.', 'err');
+          return;
+        }
+
+        rec = new SR();
+        rec.lang = 'ko-KR';
+        rec.continuous = true;
+        rec.interimResults = true;
+
+        rec.onstart = function () {
+          active = true;
+          micBtn.textContent = '⏹️ 음성 인식 중 (눌러서 중지)';
+          micBtn.classList.add('active');
+          liveText.textContent = '듣고 있습니다...';
+          addLog('마이크 연결 성공', 'ok');
+        };
+
+        rec.onresult = function (e) {
+          var interim = '', finalTxt = '';
+          for (var i = e.resultIndex; i < e.results.length; i++) {
+            var str = e.results[i][0].transcript;
+            if (e.results[i].isFinal) finalTxt += str;
+            else interim += str;
+          }
+          var show = (finalTxt || interim).trim();
+          if (show) liveText.textContent = (finalTxt ? '[확정] ' : '[인식중] ') + show;
+
+          if (finalTxt.trim()) {
+            clearTimeout(interimTimer);
+            sendVoice(finalTxt.trim(), false);
+          } else if (interim.trim()) {
+            clearTimeout(interimTimer);
+            var isEnd = END_PATTERNS.some(function (p) { return interim.indexOf(p) !== -1; });
+            if (isEnd) sendVoice(interim.trim(), false);
+            else interimTimer = setTimeout(function () { sendVoice(interim.trim(), false); }, 750);
+          }
+        };
+
+        rec.onerror = function (e) {
+          addLog('음성 인식 오류: ' + e.error, 'err');
+        };
+
+        rec.onend = function () {
+          if (active) try { rec.start(); } catch (_) {}
+        };
+
+        rec.start();
+      });
+
+      manualBtn.addEventListener('click', function () {
+        var txt = manualInput.value.trim();
+        if (!txt) return;
+        manualInput.value = '';
+        liveText.textContent = '[수동] ' + txt;
+        sendVoice(txt, true);
+      });
+
+      manualInput.addEventListener('keydown', function (e) {
+        if (e.key === 'Enter') manualBtn.click();
+      });
+    })();
+  </script>
+</body>
+</html>
