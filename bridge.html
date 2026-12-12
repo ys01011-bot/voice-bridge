@@ -1,0 +1,1198 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>외부 음성 브릿지 (GAS Audio Bridge)</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --surface: #1e293b;
+      --surface-2: #273449;
+      --border: #334155;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --primary: #3b82f6;
+      --primary-hover: #2563eb;
+      --success: #10b981;
+      --warning: #f59e0b;
+      --danger: #ef4444;
+      --purple: #8b5cf6;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Pretendard", "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+      padding: 16px;
+      min-height: 100vh;
+    }
+
+    .container {
+      max-width: 820px;
+      margin: 0 auto;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 18px;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.25);
+    }
+
+    .header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 12px;
+    }
+
+    .title {
+      font-size: 1.25rem;
+      font-weight: 700;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .mode-badge {
+      font-size: 0.85rem;
+      font-weight: 700;
+      padding: 5px 12px;
+      border-radius: 999px;
+      background: var(--primary);
+      color: #fff;
+    }
+    .mode-badge.student { background: var(--purple); }
+
+    /* 대형 전송 상태 배너 */
+    .status-banner {
+      border-radius: 14px;
+      padding: 18px 20px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+      border: 2px solid var(--border);
+      background: var(--surface-2);
+      transition: all 0.2s ease;
+    }
+    .status-banner.idle { border-color: var(--border); }
+    .status-banner.active { border-color: var(--primary); background: rgba(59, 130, 246, 0.14); }
+    .status-banner.sending { border-color: var(--warning); background: rgba(245, 158, 11, 0.14); }
+    .status-banner.success { border-color: var(--success); background: rgba(16, 185, 129, 0.16); }
+    .status-banner.error { border-color: var(--danger); background: rgba(239, 68, 68, 0.18); }
+
+    .status-main {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+    .status-dot {
+      width: 16px;
+      height: 16px;
+      border-radius: 50%;
+      background: var(--muted);
+      flex-shrink: 0;
+    }
+    .status-banner.active .status-dot { background: var(--primary); animation: pulse 1.2s infinite; }
+    .status-banner.sending .status-dot { background: var(--warning); animation: pulse 0.8s infinite; }
+    .status-banner.success .status-dot { background: var(--success); }
+    .status-banner.error .status-dot { background: var(--danger); }
+
+    @keyframes pulse {
+      0% { transform: scale(1); opacity: 1; }
+      50% { transform: scale(1.35); opacity: 0.5; }
+      100% { transform: scale(1); opacity: 1; }
+    }
+
+    .status-title { font-size: 1.15rem; font-weight: 800; }
+    .status-sub { font-size: 0.9rem; color: var(--muted); word-break: break-all; }
+
+    /* 폼 및 설정 */
+    .config-toggle {
+      background: none;
+      border: 1px solid var(--border);
+      color: var(--muted);
+      padding: 6px 12px;
+      border-radius: 8px;
+      cursor: pointer;
+      font-size: 0.85rem;
+    }
+    .config-toggle:hover { color: var(--text); border-color: var(--muted); }
+
+    .grid-2 {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+      gap: 12px;
+    }
+
+    label {
+      display: block;
+      font-size: 0.8rem;
+      font-weight: 600;
+      color: var(--muted);
+      margin-bottom: 5px;
+    }
+
+    input, select {
+      width: 100%;
+      padding: 10px 12px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--bg);
+      color: var(--text);
+      font-size: 0.92rem;
+    }
+    input:focus, select:focus {
+      outline: none;
+      border-color: var(--primary);
+    }
+
+    .btn {
+      border: none;
+      border-radius: 10px;
+      padding: 12px 18px;
+      font-size: 1rem;
+      font-weight: 700;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      transition: transform 0.1s, opacity 0.2s, background 0.2s;
+      color: #fff;
+    }
+    .btn:active { transform: scale(0.98); }
+    .btn:disabled { opacity: 0.45; cursor: not-allowed; }
+    .btn-primary { background: var(--primary); }
+    .btn-primary:hover:not(:disabled) { background: var(--primary-hover); }
+    .btn-danger { background: var(--danger); }
+    .btn-success { background: var(--success); }
+    .btn-secondary { background: var(--surface-2); border: 1px solid var(--border); }
+    .btn-lg {
+      width: 100%;
+      padding: 16px 20px;
+      font-size: 1.1rem;
+    }
+
+    /* 음량 레벨 미터 (막대 그래프) */
+    .meter-box {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .meter-header {
+      display: flex;
+      justify-content: space-between;
+      font-size: 0.85rem;
+      color: var(--muted);
+      font-weight: 600;
+    }
+    .meter-bars {
+      display: grid;
+      grid-template-columns: repeat(24, 1fr);
+      gap: 4px;
+      height: 54px;
+      padding: 8px;
+      background: var(--bg);
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      align-items: end;
+    }
+    .meter-bar {
+      width: 100%;
+      height: 15%;
+      background: #334155;
+      border-radius: 3px;
+      transition: height 0.05s linear, background-color 0.08s linear;
+    }
+
+    /* 실시간 발화 프리뷰 */
+    .live-transcript {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 14px;
+      min-height: 68px;
+      font-size: 1.1rem;
+      font-weight: 600;
+      color: var(--text);
+      display: flex;
+      align-items: center;
+    }
+    .live-transcript.empty {
+      color: var(--muted);
+      font-weight: 400;
+      font-size: 0.95rem;
+    }
+
+    .keyword-chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-top: 8px;
+    }
+    .chip {
+      font-size: 0.78rem;
+      padding: 3px 9px;
+      border-radius: 999px;
+      background: rgba(16, 185, 129, 0.15);
+      border: 1px solid rgba(16, 185, 129, 0.4);
+      color: #6ee7b7;
+    }
+
+    /* 녹음 미리듣기 & 옵션 */
+    .audio-preview {
+      margin-top: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    audio { width: 100%; height: 40px; }
+
+    .switch-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin-top: 12px;
+      padding: 10px 12px;
+      background: var(--bg);
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      font-size: 0.88rem;
+    }
+    .switch-row input[type="checkbox"] {
+      width: 18px;
+      height: 18px;
+      cursor: pointer;
+    }
+
+    /* 실시간 로그 */
+    .log-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 10px;
+    }
+    .log-list {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 10px;
+      height: 240px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 0.84rem;
+    }
+    .log-item {
+      padding: 6px 8px;
+      border-radius: 6px;
+      background: rgba(255, 255, 255, 0.03);
+      border-left: 3px solid var(--muted);
+      word-break: break-word;
+    }
+    .log-item.call { border-left-color: var(--primary); }
+    .log-item.end { border-left-color: var(--purple); }
+    .log-item.ok { border-left-color: var(--success); }
+    .log-item.err { border-left-color: var(--danger); background: rgba(239, 68, 68, 0.08); }
+    .log-time { color: var(--muted); margin-right: 6px; }
+    .log-tag {
+      font-weight: 700;
+      margin-right: 6px;
+      padding: 1px 5px;
+      border-radius: 4px;
+      font-size: 0.75rem;
+      background: var(--surface-2);
+    }
+
+    .hidden { display: none !important; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <!-- 상단 헤더 -->
+    <div class="card header">
+      <div class="title">
+        <span>🎙️ GAS 외부 음성 브릿지</span>
+        <span id="modeBadge" class="mode-badge">교사 모드</span>
+      </div>
+      <div style="display:flex; gap:8px; align-items:center;">
+        <span id="connBadge" style="font-size:0.85rem; color:var(--muted);">연결 대기</span>
+        <button id="toggleConfigBtn" class="config-toggle" type="button">연결 설정 ▾</button>
+      </div>
+    </div>
+
+    <!-- 대형 상태 표시 배너 -->
+    <div id="statusBanner" class="status-banner idle">
+      <div class="status-main">
+        <div class="status-dot"></div>
+        <div>
+          <div id="statusTitle" class="status-title">대기 중</div>
+          <div id="statusSub" class="status-sub">연결 설정을 확인한 뒤 마이크를 시작하세요.</div>
+        </div>
+      </div>
+      <div id="statusMetric" style="font-weight:700; font-size:0.95rem; color:var(--muted);"></div>
+    </div>
+
+    <!-- 연결 설정 카드 (쿼리 파라미터 자동 반영 / 수동 입력 가능) -->
+    <div id="configCard" class="card">
+      <div style="margin-bottom:12px;">
+        <label for="gasUrlInput">GAS Web App URL (doPost 대상)</label>
+        <input id="gasUrlInput" type="url" placeholder="https://script.google.com/macros/s/.../exec" />
+      </div>
+      <div class="grid-2">
+        <div>
+          <label for="roomInput">방 번호 (room)</label>
+          <input id="roomInput" type="text" placeholder="예: 1234" />
+        </div>
+        <div>
+          <label for="modeSelect">동작 모드 (mode)</label>
+          <select id="modeSelect">
+            <option value="teacher">교사 모드 (SpeechRecognition)</option>
+            <option value="student">학생 모드 (16kHz WAV 녹음)</option>
+          </select>
+        </div>
+        <div id="stuIdField" class="hidden">
+          <label for="stuIdInput">학생 ID (stuId)</label>
+          <input id="stuIdInput" type="text" placeholder="예: demo_01" />
+        </div>
+      </div>
+      <div style="margin-top:12px; display:flex; gap:8px; justify-content:flex-end;">
+        <button id="applyConfigBtn" class="btn btn-primary" type="button">설정 적용 및 저장</button>
+      </div>
+    </div>
+
+    <!-- 실시간 음량 레벨 미터 -->
+    <div class="card meter-box">
+      <div class="meter-header">
+        <span>🔊 실시간 마이크 입력 레벨</span>
+        <span id="meterDbText">0%</span>
+      </div>
+      <div id="meterBars" class="meter-bars"></div>
+    </div>
+
+    <!-- [교사 모드] 실시간 호명 & 마무리 감지 -->
+    <div id="teacherPanel" class="card">
+      <h3 style="margin-bottom:12px;">👩‍🏫 교사 모드: 실시간 호명 및 마무리 감지</h3>
+      <button id="teacherMicBtn" class="btn btn-primary btn-lg" type="button">
+        🎤 음성 인식 시작 (ko-KR)
+      </button>
+
+      <div style="margin-top:14px;">
+        <label>실시간 인식 텍스트</label>
+        <div id="liveTranscript" class="live-transcript empty">
+          음성 인식을 시작하면 발화 내용이 여기에 실시간 표시됩니다.
+        </div>
+      </div>
+
+      <div style="margin-top:10px;">
+        <span style="font-size:0.8rem; color:var(--muted);">마무리 자동 감지 패턴 (VOICE_END):</span>
+        <div class="keyword-chips">
+          <span class="chip">잘 말했</span>
+          <span class="chip">고마워</span>
+          <span class="chip">좋은 발표</span>
+          <span class="chip">마무리</span>
+          <span class="chip">정리하면</span>
+        </div>
+      </div>
+
+      <!-- 브라우저 미지원/테스트용 수동 전송 -->
+      <div style="margin-top:14px; display:flex; gap:8px;">
+        <input id="manualTextInput" type="text" placeholder="수동 텍스트 전송 테스트 (예: 김민준 발표해 / 잘 말했어)" />
+        <button id="manualSendBtn" class="btn btn-secondary" type="button" style="white-space:nowrap;">수동 전송</button>
+      </div>
+    </div>
+
+    <!-- [학생 모드] 16-bit 16kHz Mono PCM WAV 녹음기 -->
+    <div id="studentPanel" class="card hidden">
+      <h3 style="margin-bottom:12px;">🧑‍🎓 학생 모드: 고음질 16kHz WAV 녹음 전송</h3>
+      <div style="display:flex; gap:10px; flex-wrap:wrap;">
+        <button id="studentRecBtn" class="btn btn-primary btn-lg" type="button">
+          ⏺️ 녹음 시작
+        </button>
+      </div>
+
+      <div class="switch-row">
+        <div>
+          <strong>GAS 상태 자동 폴링 (선택)</strong>
+          <div style="font-size:0.78rem; color:var(--muted);">
+            2.5초마다 GAS에 상태를 조회(POST action: "GET_STATUS")하여 녹음을 제어합니다.
+          </div>
+        </div>
+        <input id="pollingToggle" type="checkbox" />
+      </div>
+
+      <div id="audioPreviewBox" class="audio-preview hidden">
+        <label id="audioMetaLabel">녹음된 WAV (16kHz / 16-bit / Mono)</label>
+        <audio id="audioPlayer" controls></audio>
+      </div>
+    </div>
+
+    <!-- 실시간 인식 / 전송 로그 -->
+    <div class="card">
+      <div class="log-header">
+        <h3>📋 실시간 인식 및 전송 로그</h3>
+        <button id="clearLogBtn" class="config-toggle" type="button">로그 비우기</button>
+      </div>
+      <div id="logList" class="log-list"></div>
+    </div>
+  </div>
+
+  <script>
+    (() => {
+      const END_PATTERNS = ['잘 말했', '고마워', '좋은 발표', '마무리', '정리하면'];
+      const CALL_COOLDOWN_MS = 1500;
+      const TARGET_SAMPLE_RATE = 16000;
+      const STORAGE_KEY = 'gas_audio_bridge_cfg_v1';
+
+      const state = {
+        gasUrl: '',
+        room: '',
+        mode: 'teacher',
+        stuId: '',
+        isRecognizing: false,
+        recognition: null,
+        lastSentAt: 0,
+        lastSentText: '',
+        interimTimer: null,
+        isRecording: false,
+        audioCtx: null,
+        micStream: null,
+        analyser: null,
+        meterRafId: null,
+        processorNode: null,
+        workletNode: null,
+        silentGain: null,
+        recordedChunks: [],
+        recordingStartedAt: 0,
+        pollingTimer: null,
+      };
+
+      const el = {
+        modeBadge: document.getElementById('modeBadge'),
+        connBadge: document.getElementById('connBadge'),
+        toggleConfigBtn: document.getElementById('toggleConfigBtn'),
+        configCard: document.getElementById('configCard'),
+        gasUrlInput: document.getElementById('gasUrlInput'),
+        roomInput: document.getElementById('roomInput'),
+        modeSelect: document.getElementById('modeSelect'),
+        stuIdField: document.getElementById('stuIdField'),
+        stuIdInput: document.getElementById('stuIdInput'),
+        applyConfigBtn: document.getElementById('applyConfigBtn'),
+
+        statusBanner: document.getElementById('statusBanner'),
+        statusTitle: document.getElementById('statusTitle'),
+        statusSub: document.getElementById('statusSub'),
+        statusMetric: document.getElementById('statusMetric'),
+
+        meterBars: document.getElementById('meterBars'),
+        meterDbText: document.getElementById('meterDbText'),
+
+        teacherPanel: document.getElementById('teacherPanel'),
+        teacherMicBtn: document.getElementById('teacherMicBtn'),
+        liveTranscript: document.getElementById('liveTranscript'),
+        manualTextInput: document.getElementById('manualTextInput'),
+        manualSendBtn: document.getElementById('manualSendBtn'),
+
+        studentPanel: document.getElementById('studentPanel'),
+        studentRecBtn: document.getElementById('studentRecBtn'),
+        pollingToggle: document.getElementById('pollingToggle'),
+        audioPreviewBox: document.getElementById('audioPreviewBox'),
+        audioMetaLabel: document.getElementById('audioMetaLabel'),
+        audioPlayer: document.getElementById('audioPlayer'),
+
+        logList: document.getElementById('logList'),
+        clearLogBtn: document.getElementById('clearLogBtn'),
+      };
+
+      const BAR_COUNT = 24;
+      const barEls = [];
+      for (let i = 0; i < BAR_COUNT; i++) {
+        const bar = document.createElement('div');
+        bar.className = 'meter-bar';
+        el.meterBars.appendChild(bar);
+        barEls.push(bar);
+      }
+
+      function setStatus(type, title, sub = '', metric = '') {
+        el.statusBanner.className = `status-banner ${type}`;
+        el.statusTitle.textContent = title;
+        el.statusSub.textContent = sub;
+        el.statusMetric.textContent = metric;
+      }
+
+      function addLog(tag, message, kind = '') {
+        const now = new Date();
+        const timeStr = now.toTimeString().slice(0, 8);
+        const item = document.createElement('div');
+        item.className = `log-item ${kind}`;
+        item.innerHTML = `<span class="log-time">[${timeStr}]</span><span class="log-tag">${escapeHtml(tag)}</span><span>${escapeHtml(message)}</span>`;
+        el.logList.appendChild(item);
+        el.logList.scrollTop = el.logList.scrollHeight;
+      }
+
+      function escapeHtml(str) {
+        return String(str)
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;');
+      }
+
+      function updateMeterBars(level01) {
+        const pct = Math.min(100, Math.round(level01 * 100));
+        el.meterDbText.textContent = `${pct}%`;
+        const activeBars = Math.round(level01 * BAR_COUNT);
+        for (let i = 0; i < BAR_COUNT; i++) {
+          const bar = barEls[i];
+          if (i < activeBars) {
+            const ratio = (i + 1) / BAR_COUNT;
+            bar.style.height = `${Math.max(22, Math.round(ratio * 100))}%`;
+            if (ratio > 0.8) bar.style.backgroundColor = '#ef4444';
+            else if (ratio > 0.55) bar.style.backgroundColor = '#f59e0b';
+            else bar.style.backgroundColor = '#10b981';
+          } else {
+            bar.style.height = '15%';
+            bar.style.backgroundColor = '#334155';
+          }
+        }
+      }
+
+      function resetMeterBars() {
+        updateMeterBars(0);
+      }
+
+      function loadConfig() {
+        const params = new URLSearchParams(window.location.search);
+        let saved = {};
+        try {
+          saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}');
+        } catch (_) {}
+
+        const gasUrl = params.get('gasUrl') || saved.gasUrl || '';
+        const room = params.get('room') || saved.room || '';
+        const modeParam = params.get('mode') || saved.mode || 'teacher';
+        const mode = modeParam === 'student' ? 'student' : 'teacher';
+        const stuId = params.get('stuId') || saved.stuId || '';
+
+        el.gasUrlInput.value = gasUrl;
+        el.roomInput.value = room;
+        el.modeSelect.value = mode;
+        el.stuIdInput.value = stuId;
+
+        applyConfig(false);
+
+        if (params.get('gasUrl') && params.get('room')) {
+          el.configCard.classList.add('hidden');
+          el.toggleConfigBtn.textContent = '연결 설정 ▸';
+        }
+      }
+
+      function applyConfig(saveToStorage = true) {
+        state.gasUrl = el.gasUrlInput.value.trim();
+        state.room = el.roomInput.value.trim();
+        state.mode = el.modeSelect.value === 'student' ? 'student' : 'teacher';
+        state.stuId = el.stuIdInput.value.trim();
+
+        if (saveToStorage) {
+          try {
+            localStorage.setItem(STORAGE_KEY, JSON.stringify({
+              gasUrl: state.gasUrl,
+              room: state.room,
+              mode: state.mode,
+              stuId: state.stuId
+            }));
+          } catch (_) {}
+        }
+
+        const isStudent = state.mode === 'student';
+        el.modeBadge.textContent = isStudent ? '학생 모드' : '교사 모드';
+        el.modeBadge.classList.toggle('student', isStudent);
+        el.stuIdField.classList.toggle('hidden', !isStudent);
+        el.teacherPanel.classList.toggle('hidden', isStudent);
+        el.studentPanel.classList.toggle('hidden', !isStudent);
+
+        if (state.gasUrl && state.room) {
+          el.connBadge.textContent = `방 ${state.room} 연결됨`;
+          el.connBadge.style.color = '#10b981';
+          setStatus('idle', '연결 준비 완료', `방: ${state.room} | 모드: ${isStudent ? `학생(${state.stuId || '미지정'})` : '교사'}`);
+        } else {
+          el.connBadge.textContent = '설정 필요';
+          el.connBadge.style.color = '#f59e0b';
+          setStatus('idle', '연결 설정 필요', 'GAS URL과 방 번호(room)를 입력하세요.');
+        }
+
+        addLog('CONFIG', `적용 완료 (mode=${state.mode}, room=${state.room || '-'}, stuId=${state.stuId || '-'})`);
+      }
+
+      async function postToGAS(payload) {
+        if (!state.gasUrl) {
+          const msg = 'GAS Web App URL이 설정되지 않았습니다.';
+          setStatus('error', '전송 실패', msg);
+          addLog('ERROR', msg, 'err');
+          throw new Error(msg);
+        }
+
+        const reqBody = {
+          room: state.room,
+          mode: state.mode,
+          ...(state.stuId ? { stuId: state.stuId } : {}),
+          ...payload,
+          clientTimestamp: Date.now()
+        };
+
+        setStatus('sending', 'GAS 전송 중...', `action: ${payload.action}`);
+
+        try {
+          const response = await fetch(state.gasUrl, {
+            method: 'POST',
+            headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+            body: JSON.stringify(reqBody),
+            redirect: 'follow'
+          });
+
+          const rawText = await response.text();
+          let parsed = null;
+          try { parsed = JSON.parse(rawText); } catch (_) {}
+
+          if (!response.ok) {
+            throw new Error(`HTTP ${response.status}: ${rawText.slice(0, 120)}`);
+          }
+
+          if (parsed && parsed.ok === false) {
+            throw new Error(parsed.error || 'GAS 처리 오류');
+          }
+
+          const summary = parsed ? JSON.stringify(parsed) : rawText.slice(0, 100);
+          setStatus('success', '전송 성공!', `action: ${payload.action}`, `HTTP ${response.status}`);
+          addLog('GAS OK', `${payload.action} → ${summary || '응답 수신'}`, 'ok');
+          return parsed || { raw: rawText };
+        } catch (err) {
+          setStatus('error', '전송 실패', err.message);
+          addLog('GAS ERR', `${payload.action} 실패: ${err.message}`, 'err');
+          throw err;
+        }
+      }
+
+      async function startVolumeMonitor(existingStream = null) {
+        try {
+          if (!state.micStream) {
+            state.micStream = existingStream || await navigator.mediaDevices.getUserMedia({
+              audio: { echoCancellation: true, noiseSuppression: true }
+            });
+          }
+          if (!state.audioCtx || state.audioCtx.state === 'closed') {
+            state.audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+          }
+          if (state.audioCtx.state === 'suspended') {
+            await state.audioCtx.resume();
+          }
+
+          const source = state.audioCtx.createMediaStreamSource(state.micStream);
+          state.analyser = state.audioCtx.createAnalyser();
+          state.analyser.fftSize = 256;
+          source.connect(state.analyser);
+
+          const dataArray = new Uint8Array(state.analyser.fftSize);
+          const renderLoop = () => {
+            if (!state.analyser) return;
+            state.analyser.getByteTimeDomainData(dataArray);
+            let sumSq = 0;
+            for (let i = 0; i < dataArray.length; i++) {
+              const v = (dataArray[i] - 128) / 128;
+              sumSq += v * v;
+            }
+            const rms = Math.sqrt(sumSq / dataArray.length);
+            updateMeterBars(Math.min(1, rms * 3.5));
+            state.meterRafId = requestAnimationFrame(renderLoop);
+          };
+          cancelAnimationFrame(state.meterRafId);
+          renderLoop();
+          return source;
+        } catch (err) {
+          addLog('WARN', `음량 미터 시작 건너뜀: ${err.message}`);
+          return null;
+        }
+      }
+
+      function stopVolumeMonitor(closeStream = true) {
+        cancelAnimationFrame(state.meterRafId);
+        state.meterRafId = null;
+        state.analyser = null;
+        if (closeStream && state.micStream) {
+          state.micStream.getTracks().forEach(t => t.stop());
+          state.micStream = null;
+        }
+        resetMeterBars();
+      }
+
+      function detectActionFromText(text) {
+        const cleaned = text.trim();
+        if (!cleaned) return null;
+        const isEnd = END_PATTERNS.some(pattern => cleaned.includes(pattern));
+        return isEnd
+          ? { action: 'VOICE_END', spokenText: cleaned }
+          : { action: 'VOICE_CALL', spokenText: cleaned };
+      }
+
+      async function dispatchTeacherSpeech(text, force = false) {
+        const cleaned = text.trim();
+        if (!cleaned) return;
+
+        const now = Date.now();
+        if (!force) {
+          if (now - state.lastSentAt < CALL_COOLDOWN_MS) {
+            addLog('COOLDOWN', `1.5초 쿨다운 중 스킵: "${cleaned}"`);
+            return;
+          }
+          if (cleaned === state.lastSentText && now - state.lastSentAt < 4000) {
+            return;
+          }
+        }
+
+        const detected = detectActionFromText(cleaned);
+        if (!detected) return;
+
+        state.lastSentAt = now;
+        state.lastSentText = cleaned;
+
+        if (detected.action === 'VOICE_END') {
+          addLog('VOICE_END', `마무리 패턴 감지: "${cleaned}"`, 'end');
+          await postToGAS({ action: 'VOICE_END', spokenText: cleaned }).catch(() => {});
+        } else {
+          addLog('VOICE_CALL', `호명 감지: "${cleaned}"`, 'call');
+          await postToGAS({ action: 'VOICE_CALL', spokenText: cleaned }).catch(() => {});
+        }
+      }
+
+      async function toggleTeacherRecognition() {
+        if (state.isRecognizing) {
+          stopTeacherRecognition();
+          return;
+        }
+
+        const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+        if (!SpeechRecognition) {
+          const msg = '이 브라우저는 Web SpeechRecognition을 지원하지 않습니다. Chrome 또는 Edge를 사용하세요.';
+          setStatus('error', '음성 인식 미지원', msg);
+          addLog('ERROR', msg, 'err');
+          return;
+        }
+
+        await startVolumeMonitor();
+
+        const rec = new SpeechRecognition();
+        rec.lang = 'ko-KR';
+        rec.continuous = true;
+        rec.interimResults = true;
+
+        rec.onstart = () => {
+          state.isRecognizing = true;
+          el.teacherMicBtn.textContent = '⏹️ 음성 인식 중지';
+          el.teacherMicBtn.classList.remove('btn-primary');
+          el.teacherMicBtn.classList.add('btn-danger');
+          setStatus('active', '교사 음성 인식 중...', '호명 또는 마무리 멘트를 말씀하세요.');
+          addLog('MIC', 'SpeechRecognition 시작 (ko-KR, continuous, interimResults)');
+        };
+
+        rec.onresult = (event) => {
+          let interimText = '';
+          let finalText = '';
+
+          for (let i = event.resultIndex; i < event.results.length; i++) {
+            const transcript = event.results[i][0].transcript;
+            if (event.results[i].isFinal) {
+              finalText += transcript;
+            } else {
+              interimText += transcript;
+            }
+          }
+
+          const displayStr = (finalText || interimText).trim();
+          if (displayStr) {
+            el.liveTranscript.classList.remove('empty');
+            el.liveTranscript.textContent = finalText
+              ? `[확정] ${finalText.trim()}`
+              : `[인식중] ${interimText.trim()}`;
+          }
+
+          if (finalText.trim()) {
+            clearTimeout(state.interimTimer);
+            dispatchTeacherSpeech(finalText);
+          } else if (interimText.trim()) {
+            clearTimeout(state.interimTimer);
+            const hasEndKeyword = END_PATTERNS.some(p => interimText.includes(p));
+            if (hasEndKeyword) {
+              dispatchTeacherSpeech(interimText);
+            } else {
+              state.interimTimer = setTimeout(() => {
+                dispatchTeacherSpeech(interimText);
+              }, 800);
+            }
+          }
+        };
+
+        rec.onerror = (event) => {
+          addLog('REC ERR', `SpeechRecognition 오류: ${event.error}`, 'err');
+          if (event.error === 'not-allowed' || event.error === 'service-not-allowed') {
+            setStatus('error', '마이크 권한 거부됨', '브라우저 주소창에서 마이크 권한을 허용하세요.');
+            stopTeacherRecognition();
+          }
+        };
+
+        rec.onend = () => {
+          if (state.isRecognizing) {
+            try {
+              rec.start();
+            } catch (e) {
+              addLog('WARN', `자동 재시작 대기: ${e.message}`);
+            }
+          }
+        };
+
+        state.recognition = rec;
+        try {
+          rec.start();
+        } catch (err) {
+          addLog('ERROR', `인식 시작 실패: ${err.message}`, 'err');
+        }
+      }
+
+      function stopTeacherRecognition() {
+        state.isRecognizing = false;
+        clearTimeout(state.interimTimer);
+        if (state.recognition) {
+          try { state.recognition.stop(); } catch (_) {}
+          state.recognition = null;
+        }
+        stopVolumeMonitor(true);
+        el.teacherMicBtn.textContent = '🎤 음성 인식 시작 (ko-KR)';
+        el.teacherMicBtn.classList.remove('btn-danger');
+        el.teacherMicBtn.classList.add('btn-primary');
+        setStatus('idle', '음성 인식 중지됨', '다시 시작하려면 버튼을 누르세요.');
+        addLog('MIC', '교사 음성 인식 중지');
+      }
+
+      async function startStudentRecording() {
+        if (state.isRecording) return;
+        try {
+          const stream = await navigator.mediaDevices.getUserMedia({
+            audio: { echoCancellation: true, noiseSuppression: true }
+          });
+
+          state.micStream = stream;
+          state.recordedChunks = [];
+          const source = await startVolumeMonitor(stream);
+          if (!source) throw new Error('AudioContext 초기화 실패');
+
+          state.silentGain = state.audioCtx.createGain();
+          state.silentGain.gain.value = 0;
+          state.silentGain.connect(state.audioCtx.destination);
+
+          let workletReady = false;
+          if (state.audioCtx.audioWorklet && window.Blob && window.URL) {
+            try {
+              const workletCode = `
+                class PcmCollectorProcessor extends AudioWorkletProcessor {
+                  process(inputs) {
+                    const input = inputs[0];
+                    if (input && input[0]) {
+                      this.port.postMessage(new Float32Array(input[0]));
+                    }
+                    return true;
+                  }
+                }
+                registerProcessor('pcm-collector', PcmCollectorProcessor);
+              `;
+              const blobUrl = URL.createObjectURL(new Blob([workletCode], { type: 'application/javascript' }));
+              await state.audioCtx.audioWorklet.addModule(blobUrl);
+              URL.revokeObjectURL(blobUrl);
+
+              state.workletNode = new AudioWorkletNode(state.audioCtx, 'pcm-collector');
+              state.workletNode.port.onmessage = (e) => {
+                if (state.isRecording) state.recordedChunks.push(e.data);
+              };
+              source.connect(state.workletNode);
+              state.workletNode.connect(state.silentGain);
+              workletReady = true;
+            } catch (_) {
+              workletReady = false;
+            }
+          }
+
+          if (!workletReady) {
+            const processor = state.audioCtx.createScriptProcessor(4096, 1, 1);
+            processor.onaudioprocess = (e) => {
+              if (!state.isRecording) return;
+              const channelData = e.inputBuffer.getChannelData(0);
+              state.recordedChunks.push(new Float32Array(channelData));
+            };
+            source.connect(processor);
+            processor.connect(state.silentGain);
+            state.processorNode = processor;
+          }
+
+          state.isRecording = true;
+          state.recordingStartedAt = Date.now();
+          el.studentRecBtn.textContent = '⏹️ 녹음 중지 및 WAV 전송';
+          el.studentRecBtn.classList.remove('btn-primary');
+          el.studentRecBtn.classList.add('btn-danger');
+          setStatus('active', '학생 녹음 중...', `입력 샘플레이트: ${state.audioCtx.sampleRate}Hz → 16kHz 변환 예정`);
+          addLog('REC', `녹음 시작 (입력 ${state.audioCtx.sampleRate}Hz, echoCancellation/noiseSuppression ON)`);
+        } catch (err) {
+          setStatus('error', '마이크 접근 실패', err.message);
+          addLog('ERROR', `녹음 시작 실패: ${err.message}`, 'err');
+          stopVolumeMonitor(true);
+        }
+      }
+
+      async function stopStudentRecordingAndUpload() {
+        if (!state.isRecording) return;
+        state.isRecording = false;
+        const durationSec = ((Date.now() - state.recordingStartedAt) / 1000).toFixed(1);
+
+        el.studentRecBtn.disabled = true;
+        el.studentRecBtn.textContent = '⏳ WAV 인코딩 및 전송 중...';
+        el.studentRecBtn.classList.remove('btn-danger');
+        el.studentRecBtn.classList.add('btn-primary');
+
+        const inputSampleRate = state.audioCtx ? state.audioCtx.sampleRate : 48000;
+
+        if (state.workletNode) {
+          try { state.workletNode.disconnect(); } catch (_) {}
+          state.workletNode = null;
+        }
+        if (state.processorNode) {
+          try { state.processorNode.disconnect(); } catch (_) {}
+          state.processorNode = null;
+        }
+        if (state.silentGain) {
+          try { state.silentGain.disconnect(); } catch (_) {}
+          state.silentGain = null;
+        }
+        stopVolumeMonitor(true);
+
+        try {
+          const merged = mergeFloat32Arrays(state.recordedChunks);
+          state.recordedChunks = [];
+
+          if (merged.length === 0) {
+            throw new Error('녹음된 오디오 데이터가 없습니다.');
+          }
+
+          const downsampled = downsampleBuffer(merged, inputSampleRate, TARGET_SAMPLE_RATE);
+          const wavBlob = encodeWAV(downsampled, TARGET_SAMPLE_RATE);
+
+          const previewUrl = URL.createObjectURL(wavBlob);
+          el.audioPlayer.src = previewUrl;
+          el.audioMetaLabel.textContent = `녹음 완료: ${durationSec}초 | ${(wavBlob.size / 1024).toFixed(1)} KB (16kHz 16-bit Mono WAV)`;
+          el.audioPreviewBox.classList.remove('hidden');
+
+          addLog('WAV', `인코딩 완료 (${durationSec}초, ${(wavBlob.size / 1024).toFixed(1)} KB)`);
+
+          const audioBase64 = await blobToBase64(wavBlob);
+          await postToGAS({
+            action: 'AUDIO_UPLOAD',
+            mimeType: 'audio/wav',
+            sampleRate: TARGET_SAMPLE_RATE,
+            durationSec: Number(durationSec),
+            audioBase64
+          });
+        } catch (err) {
+          setStatus('error', 'WAV 처리/전송 오류', err.message);
+          addLog('ERROR', err.message, 'err');
+        } finally {
+          el.studentRecBtn.disabled = false;
+          el.studentRecBtn.textContent = '⏺️ 녹음 시작';
+        }
+      }
+
+      function mergeFloat32Arrays(chunks) {
+        let totalLength = 0;
+        for (const c of chunks) totalLength += c.length;
+        const result = new Float32Array(totalLength);
+        let offset = 0;
+        for (const c of chunks) {
+          result.set(c, offset);
+          offset += c.length;
+        }
+        return result;
+      }
+
+      function downsampleBuffer(buffer, inputRate, outputRate) {
+        if (outputRate === inputRate) return buffer;
+        if (outputRate > inputRate) {
+          const ratio = inputRate / outputRate;
+          const newLength = Math.round(buffer.length / ratio);
+          const result = new Float32Array(newLength);
+          for (let i = 0; i < newLength; i++) {
+            const pos = i * ratio;
+            const idx = Math.floor(pos);
+            const frac = pos - idx;
+            const s0 = buffer[idx] || 0;
+            const s1 = buffer[Math.min(idx + 1, buffer.length - 1)] || 0;
+            result[i] = s0 + (s1 - s0) * frac;
+          }
+          return result;
+        }
+        const ratio = inputRate / outputRate;
+        const newLength = Math.round(buffer.length / ratio);
+        const result = new Float32Array(newLength);
+        let offsetResult = 0;
+        let offsetBuffer = 0;
+        while (offsetResult < result.length) {
+          const nextOffsetBuffer = Math.round((offsetResult + 1) * ratio);
+          let accum = 0;
+          let count = 0;
+          for (let i = offsetBuffer; i < nextOffsetBuffer && i < buffer.length; i++) {
+            accum += buffer[i];
+            count++;
+          }
+          result[offsetResult] = count > 0 ? accum / count : 0;
+          offsetResult++;
+          offsetBuffer = nextOffsetBuffer;
+        }
+        return result;
+      }
+
+      function encodeWAV(samples, sampleRate) {
+        const buffer = new ArrayBuffer(44 + samples.length * 2);
+        const view = new DataView(buffer);
+
+        const writeStr = (offset, str) => {
+          for (let i = 0; i < str.length; i++) {
+            view.setUint8(offset + i, str.charCodeAt(i));
+          }
+        };
+
+        writeStr(0, 'RIFF');
+        view.setUint32(4, 36 + samples.length * 2, true);
+        writeStr(8, 'WAVE');
+        writeStr(12, 'fmt ');
+        view.setUint32(16, 16, true);
+        view.setUint16(20, 1, true);
+        view.setUint16(22, 1, true);
+        view.setUint32(24, sampleRate, true);
+        view.setUint32(28, sampleRate * 2, true);
+        view.setUint16(32, 2, true);
+        view.setUint16(34, 16, true);
+        writeStr(36, 'data');
+        view.setUint32(40, samples.length * 2, true);
+
+        let offset = 44;
+        for (let i = 0; i < samples.length; i++, offset += 2) {
+          const clamped = Math.max(-1, Math.min(1, samples[i]));
+          view.setInt16(offset, clamped < 0 ? clamped * 0x8000 : clamped * 0x7FFF, true);
+        }
+
+        return new Blob([view], { type: 'audio/wav' });
+      }
+
+      function blobToBase64(blob) {
+        return new Promise((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onloadend = () => {
+            const dataUrl = reader.result || '';
+            const base64 = String(dataUrl).split(',')[1] || '';
+            resolve(base64);
+          };
+          reader.onerror = () => reject(new Error('Base64 변환 실패'));
+          reader.readAsDataURL(blob);
+        });
+      }
+
+      function setPolling(enabled) {
+        clearInterval(state.pollingTimer);
+        state.pollingTimer = null;
+        if (!enabled) {
+          addLog('POLL', 'GAS 상태 폴링 중지');
+          return;
+        }
+        addLog('POLL', 'GAS 상태 폴링 시작 (2.5초 주기)');
+        state.pollingTimer = setInterval(async () => {
+          if (!state.gasUrl || !state.room || state.mode !== 'student') return;
+          try {
+            const res = await fetch(state.gasUrl, {
+              method: 'POST',
+              headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+              body: JSON.stringify({
+                action: 'GET_STATUS',
+                room: state.room,
+                stuId: state.stuId
+              }),
+              redirect: 'follow'
+            });
+            const data = await res.json();
+            const shouldRecord = data && (data.shouldRecord === true ||
+              (data.status === 'RECORDING' && (!data.activeStuId || data.activeStuId === state.stuId)));
+            if (shouldRecord && !state.isRecording) {
+              addLog('POLL', '원격 녹음 시작 신호 수신', 'ok');
+              startStudentRecording();
+            } else if (data && data.status === 'IDLE' && state.isRecording) {
+              addLog('POLL', '원격 녹음 종료 신호 수신', 'ok');
+              stopStudentRecordingAndUpload();
+            }
+          } catch (_) {}
+        }, 2500);
+      }
+
+      el.toggleConfigBtn.addEventListener('click', () => {
+        const hidden = el.configCard.classList.toggle('hidden');
+        el.toggleConfigBtn.textContent = hidden ? '연결 설정 ▸' : '연결 설정 ▾';
+      });
+
+      el.modeSelect.addEventListener('change', () => {
+        el.stuIdField.classList.toggle('hidden', el.modeSelect.value !== 'student');
+      });
+
+      el.applyConfigBtn.addEventListener('click', () => {
+        if (state.isRecognizing) stopTeacherRecognition();
+        applyConfig(true);
+      });
+
+      el.teacherMicBtn.addEventListener('click', toggleTeacherRecognition);
+
+      el.manualSendBtn.addEventListener('click', () => {
+        const text = el.manualTextInput.value.trim();
+        if (!text) return;
+        el.liveTranscript.classList.remove('empty');
+        el.liveTranscript.textContent = `[수동] ${text}`;
+        dispatchTeacherSpeech(text, true);
+        el.manualTextInput.value = '';
+      });
+
+      el.manualTextInput.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') el.manualSendBtn.click();
+      });
+
+      el.studentRecBtn.addEventListener('click', () => {
+        if (state.isRecording) stopStudentRecordingAndUpload();
+        else startStudentRecording();
+      });
+
+      el.pollingToggle.addEventListener('change', (e) => {
+        setPolling(e.target.checked);
+      });
+
+      el.clearLogBtn.addEventListener('click', () => {
+        el.logList.innerHTML = '';
+      });
+
+      loadConfig();
+    })();
+  </script>
+</body>
+</html>
